@@ -1,0 +1,9 @@
+{
+  "model_name": "mobilenet_finetuned.keras",
+  "best_threshold": 0.16,
+  "min_val_cost": 650.0,
+  "val_accuracy": 0.9779,
+  "val_pr_auc": 0.9971,
+  "cost_fn": 500.0,
+  "cost_fp": 15.0
+}
