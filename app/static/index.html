@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Casting Defect Detection — Black-Box QA Portal</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Casting Defect Detection — Black-Box QA Portal</h1>
+        <p>Test any input file, tune the decision threshold live, and inspect raw API responses. <a href="/docs" target="_blank">Swagger Docs</a></p>
+      </div>
+      <div class="badge" id="healthBadge">
+        <span class="dot" id="healthDot"></span>
+        <span id="healthText">Checking /health...</span>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <h2>1. Test Input &amp; Parameters</h2>
+        <div class="dropzone" id="dropzone">
+          <input type="file" id="fileInput" accept="image/*" />
+          <div>Click or drag &amp; drop a file here</div>
+          <img id="preview" alt="Uploaded preview" />
+          <div class="meta" id="fileMeta">No file selected</div>
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="allowAnyFile" />
+          Allow non-image files (for black-box 415/400 error testing)
+        </label>
+
+        <div class="control">
+          <label for="threshold">
+            <span>Decision Threshold (Frontend Evaluation)</span>
+            <strong id="thresholdVal">0.16</strong>
+          </label>
+          <input type="range" id="threshold" min="0.01" max="0.99" step="0.01" value="0.16" />
+          <div class="presets">
+            <button type="button" data-t="0.16">0.16 (Model Default)</button>
+            <button type="button" data-t="0.50">0.50 (Balanced)</button>
+            <button type="button" data-t="0.80">0.80 (High Precision)</button>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button class="btn-primary" id="predictBtn" disabled>Run Prediction</button>
+          <button class="btn-secondary" id="copyCurlBtn" type="button">Copy curl</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>2. Live API Response</h2>
+        <div class="verdict" id="verdict">Waiting for test input...</div>
+
+        <div class="metrics">
+          <div class="metric">
+            <div class="k">HTTP Status</div>
+            <div class="v" id="mStatus">—</div>
+          </div>
+          <div class="metric">
+            <div class="k">Defect Prob.</div>
+            <div class="v" id="mProb">—</div>
+          </div>
+          <div class="metric">
+            <div class="k">Latency</div>
+            <div class="v" id="mLatency">—</div>
+          </div>
+        </div>
+
+        <div class="bar-wrap">
+          <div class="bar-track">
+            <div class="bar-fill" id="barFill"></div>
+            <div class="bar-marker" id="barMarker" title="Decision Threshold"></div>
+          </div>
+          <div class="bar-labels">
+            <span>0.00 (Clean)</span>
+            <span id="markerLabel">Threshold: 0.16</span>
+            <span>1.00 (Defect)</span>
+          </div>
+        </div>
+
+        <div class="json-label">Raw API JSON Response</div>
+        <pre id="rawJson">{}</pre>
+      </section>
+    </div>
+
+    <section class="card history-card">
+      <div class="history-head">
+        <h2>3. Session Test History</h2>
+        <button class="btn-secondary" id="clearHistoryBtn" type="button">Clear History</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Filename</th>
+              <th>Threshold</th>
+              <th>Probability</th>
+              <th>Verdict</th>
+              <th>HTTP</th>
+              <th>Latency</th>
+            </tr>
+          </thead>
+          <tbody id="historyBody">
+            <tr><td colspan="7" class="empty-row">No tests run in this session yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
