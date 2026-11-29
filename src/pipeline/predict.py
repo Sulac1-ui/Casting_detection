@@ -24,7 +24,12 @@ class CastingDefectPredictor:
         self.threshold = load_best_threshold()
         logger.info("Loading model from %s", model_path)
         self.model = tf.keras.models.load_model(model_path)
-        logger.info("Model loaded | threshold=%.4f", self.threshold)
+
+        # Warm up TensorFlow graph once at startup (PIL IMAGE_SIZE is (width, height))
+        dummy = np.zeros((1, IMAGE_SIZE[1], IMAGE_SIZE[0], 3), dtype=np.float32)
+        _ = self.model(dummy, training=False)
+
+        logger.info("Model loaded & warmed up | threshold=%.4f", self.threshold)
 
     def _preprocess(self, image: Image.Image) -> np.ndarray:
         # Keep raw [0, 255] pixels — rescaling is already inside the saved model
@@ -36,7 +41,7 @@ class CastingDefectPredictor:
         batch = self._preprocess(image)
 
         start = time.perf_counter()
-        prob = float(self.model(batch, training=False)[0][0])
+        prob = float(self.model(batch, training=False).numpy()[0][0])
         latency_ms = round((time.perf_counter() - start) * 1000, 2)
 
         label = LABEL_DEFECT if prob >= self.threshold else LABEL_OK
