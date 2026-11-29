@@ -1,30 +1,36 @@
 # Casting Defect Detection API
 
-End-to-end computer vision service for detecting manufacturing defects in metal castings. A fine-tuned **MobileNetV2** classifier is served via **FastAPI** with startup model warm-loading (`lifespan`), a browser-based inspection UI, and automated API tests in `pytest`.
+End-to-end computer vision service for detecting manufacturing defects in metal castings. A fine-tuned **MobileNetV2** classifier (`artifacts/mobilenet_finetuned.keras`) is served via **FastAPI** with startup model warm-loading (`lifespan`), a static black-box QA portal (`app/static/`), and automated API tests in `pytest`.
 
 ## Highlights
 
 * **Model:** Fine-tuned MobileNetV2 (`artifacts/mobilenet_finetuned.keras`) for binary defect classification (`DEFECT` vs. `NOT DEFECTED`).
-* **Decision Threshold:** Tuned to `0.16` to prioritize defect recall on the inspection line.
-* **Inference Latency:** ~45–50 ms warm inference on Apple M4 (Metal GPU acceleration) after one-time startup warmup.
-* **Production API Patterns:** FastAPI `lifespan` model warm-loading, Pydantic response schemas, MIME/corruption input validation, and structured logging.
-* **Automated Testing:** 4-test `pytest` suite covering health checks, valid inference, invalid file types, and corrupted image payloads.
+* **Decision Threshold:** Tuned to `0.16` (`load_best_threshold()` in `src/config.py`) to prioritize defect recall on the inspection line.
+* **Inference & Warmup:** Loads once at startup via FastAPI `lifespan` and runs a startup warmup pass in `CastingDefectPredictor` (`src/pipeline/predict.py`) to eliminate first-request graph-tracing overhead (~75–280 ms warm inference on Apple M4).
+* **Static QA Portal & API (`app/main.py`, `app/static/`):** Serves the static QA portal (`index.html`, `styles.css`, `app.js`) alongside `/health` and `/predict`, with Pydantic response schemas, MIME/corruption input validation, and structured logging.
+* **Automated Testing:** 4-test `pytest` suite (`tests/test_api.py`) covering health checks, valid image inference, invalid file types, and corrupted image payloads.
 
 ## Project Structure
 
 ```text
 Casting_Detection/
 ├── app/
-│   └── main.py                 # FastAPI app (UI, /health, /predict, lifespan)
+│   ├── main.py                  # FastAPI lifespan, routes, and static file mounting
+│   └── static/
+│       ├── index.html           # Black-box QA portal UI
+│       ├── styles.css           # QA portal styling
+│       └── app.js               # Client-side upload, threshold view, and JSON inspector
 ├── artifacts/
-│   └── mobilenet_finetuned.keras
+│   ├── mobilenet_finetuned.keras
+│   └── model_metadata.json
 ├── src/
-│   ├── logger.py               # Console + file logging (LOG_TO_FILE toggle)
+│   ├── config.py                # Model path, IMAGE_SIZE, labels, threshold loader
+│   ├── logger.py                # Console + file logging (LOG_TO_FILE toggle)
 │   └── pipeline/
-│       └── predict.py          # CastingDefectPredictor inference wrapper
+│       └── predict.py           # CastingDefectPredictor inference wrapper with warmup
 ├── tests/
-│   ├── conftest.py             # Disables file logging during test runs
-│   └── test_api.py             # FastAPI TestClient integration tests
+│   ├── conftest.py              # Disables file logging during test runs
+│   └── test_api.py              # FastAPI TestClient integration tests
 ├── pyproject.toml
 └── requirements.txt
 ```
@@ -34,8 +40,8 @@ Casting_Detection/
 ### 1. Clone and Install Dependencies
 
 ```bash
-git clone <your-repo-url>
-cd Casting_Detection
+git clone https://github.com/Sulac1-ui/Casting_detection.git
+cd Casting_detection
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -48,21 +54,22 @@ uvicorn app.main:app --reload
 ```
 
 Once `Application startup complete.` appears:
-* **Browser Upload UI:** `http://127.0.0.1:8000/`
+
+* **QA Portal UI:** `http://127.0.0.1:8000/`
 * **Interactive Swagger Docs:** `http://127.0.0.1:8000/docs`
 
 ## API Endpoints
 
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/` | Browser-based image upload UI with instant preview and verdict |
-| `GET` | `/health` | Service health status, model load state, and active threshold |
-| `POST` | `/predict` | Accepts a JPEG/PNG upload (`file`) and returns defect prediction + latency |
+| Method | Endpoint   | Description                                                              |
+|--------|------------|--------------------------------------------------------------------------|
+| `GET`  | `/`        | Serves the static QA portal UI (`app/static/index.html`)                 |
+| `GET`  | `/health`  | Service health status, model load state, and active threshold            |
+| `POST` | `/predict` | Accepts an image upload (`file`) and returns defect prediction + latency |
 
 ### Example Request (`curl`)
 
 ```bash
-curl -X POST "[http://127.0.0.1:8000/predict](http://127.0.0.1:8000/predict)" \
+curl -X POST "http://127.0.0.1:8000/predict" \
   -F "file=@path/to/casting.jpeg"
 ```
 
@@ -74,7 +81,7 @@ curl -X POST "[http://127.0.0.1:8000/predict](http://127.0.0.1:8000/predict)" \
   "label": "DEFECT",
   "probability": 0.9969,
   "threshold": 0.16,
-  "latency_ms": 48.2
+  "latency_ms": 75.75
 }
 ```
 
@@ -88,9 +95,14 @@ python -m pytest -v
 
 `tests/conftest.py` sets `LOG_TO_FILE=false` so automated test runs do not write synthetic warning entries into `logs/app.log`.
 
+## Deployment (Render)
+
+* **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+* **Startup Warmup:** `CastingDefectPredictor.__init__` runs a dummy forward pass on load so initial requests do not pay graph-tracing overhead on Render instances.
+
 ## Roadmap
 
 - [x] Stage 1: Fine-tune MobileNetV2 and export `mobilenet_finetuned.keras`
-- [x] Stage 2: Build FastAPI service with `lifespan` warm-loading and upload UI
-- [x] Stage 3 (Part 1): Add automated `pytest` API test suite
-- [ ] Stage 3 (Part 2): Containerize with a production `Dockerfile` and `HEALTHCHECK`
+- [x] Stage 2: Build FastAPI service with `lifespan` warm-loading and static QA portal (`app/static/`)
+- [x] Stage 3: Add automated `pytest` API test suite (`tests/test_api.py`)
+- [x] Stage 4: Deploy to Render with startup warmup
