@@ -3,4 +3,5 @@ numpy
 pillow
 fastapi[standard]
 scikit-learn
+onnxruntime
 -e .
