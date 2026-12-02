@@ -4,69 +4,62 @@ import time
 from pathlib import Path
 
 import numpy as np
-import tensorflow as tf
+import onnxruntime as ort
 from PIL import Image
 
-from src.config import (
-    IMAGE_SIZE,
-    LABEL_DEFECT,
-    LABEL_OK,
-    MODEL_PATH,
-    load_best_threshold,
-)
+from src.config import IMAGE_SIZE, LABEL_DEFECT, LABEL_OK, MODEL_PATH, ONNX_MODEL_PATH, load_best_threshold
 from src.logger import get_logger
 
 logger = get_logger(__name__)
 
 
 class CastingDefectPredictor:
-    def __init__(self, model_path: Path = MODEL_PATH):
+    def __init__(self, model_path: Path = ONNX_MODEL_PATH):
         self.threshold = load_best_threshold()
-        logger.info("Loading model from %s", model_path)
-        self.model = tf.keras.models.load_model(model_path)
-
-        # Warm up TensorFlow graph once at startup (PIL IMAGE_SIZE is (width, height))
-        dummy = np.zeros((1, IMAGE_SIZE[1], IMAGE_SIZE[0], 3), dtype=np.float32)
-        _ = self.model(dummy, training=False)
-
-        logger.info("Model loaded & warmed up | threshold=%.4f", self.threshold)
+        self._keras_model = None
+        self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+        self.session.run(["defect_prob"], {"input_image": np.zeros((1, IMAGE_SIZE[1], IMAGE_SIZE[0], 3), dtype=np.float32)})
+        logger.info("ONNX model loaded & warmed up | threshold=%.4f", self.threshold)
 
     def _preprocess(self, image: Image.Image) -> np.ndarray:
-        # Keep raw [0, 255] pixels — rescaling is already inside the saved model
-        img = image.convert("RGB").resize(IMAGE_SIZE)
-        arr = np.asarray(img, dtype=np.float32)
-        return np.expand_dims(arr, axis=0)
+        return np.asarray(image.convert("RGB").resize(IMAGE_SIZE), dtype=np.float32)[None, ...]
 
-    def predict(self, image: Image.Image) -> dict:
-        batch = self._preprocess(image)
+    def _gradcam_b64(self, image: Image.Image) -> str:
+        import tensorflow as tf
+        from src.pipeline.gradcam import generate_gradcam, image_to_base64
 
+        self._keras_model = self._keras_model or tf.keras.models.load_model(MODEL_PATH)
+        overlay, _ = generate_gradcam(self._keras_model, image)
+        return image_to_base64(overlay)
+
+    def predict(self, image: Image.Image, threshold: float | None = None, include_gradcam: bool = True) -> dict:
+        thresh = self.threshold if threshold is None else threshold
         start = time.perf_counter()
-        prob = float(self.model(batch, training=False).numpy()[0][0])
+        prob = float(self.session.run(["defect_prob"], {"input_image": self._preprocess(image)})[0][0][0])
         latency_ms = round((time.perf_counter() - start) * 1000, 2)
 
-        label = LABEL_DEFECT if prob >= self.threshold else LABEL_OK
+        is_defect = prob >= thresh
         result = {
-            "label": label,
+            "label": LABEL_DEFECT if is_defect else LABEL_OK,
             "probability": round(prob, 4),
-            "threshold": round(self.threshold, 4),
+            "threshold": round(thresh, 4),
             "latency_ms": latency_ms,
+            "gradcam_base64": self._gradcam_b64(image) if (is_defect and include_gradcam) else None,
         }
-        logger.info("Prediction: %s", result)
+        logger.info("Prediction: %s", {k: v for k, v in result.items() if k != "gradcam_base64"})
         return result
 
-    def predict_from_path(self, image_path: str | Path) -> dict:
+    def predict_from_path(self, image_path: str | Path, threshold: float | None = None, include_gradcam: bool = True) -> dict:
         with Image.open(image_path) as img:
-            return self.predict(img)
+            return self.predict(img, threshold=threshold, include_gradcam=include_gradcam)
 
-    def predict_from_bytes(self, image_bytes: bytes) -> dict:
+    def predict_from_bytes(self, image_bytes: bytes, threshold: float | None = None, include_gradcam: bool = True) -> dict:
         with Image.open(io.BytesIO(image_bytes)) as img:
-            return self.predict(img)
+            return self.predict(img, threshold=threshold, include_gradcam=include_gradcam)
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("Usage: python src/pipeline/predict.py <path_to_image>")
-        sys.exit(1)
-
-    predictor = CastingDefectPredictor()
-    print(predictor.predict_from_path(sys.argv[1]))
+        sys.exit("Usage: python -m src.pipeline.predict <path_to_image>")
+    res = CastingDefectPredictor().predict_from_path(sys.argv[1])
+    print({k: (f"<{len(v)} chars>" if k == "gradcam_base64" and v else v) for k, v in res.items()})

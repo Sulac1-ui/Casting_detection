@@ -122,6 +122,136 @@ def train_two_stages(
     model.save(save_path)
     return model, save_path
 
+def find_best_threshold(y_true: np.ndarray, y_prob: np.ndarray)->tuple[float, float]:
+    """Sweep thresholds on validation probabilities to minimize FN*$500 + FP*$15."""
+    y_true = np.asarray(y_true).ravel()
+    y_prob = np.asarray(y_prob).ravel()
+    best_t= 0.5 
+    min_cost= float("inf")
+
+
+    for t in np.arange(0.05, 0.96, 0.01):
+        preds = (y_prob >= t).astype(int)
+        tn, fp, fn, tp = confusion_matrix(y_true, preds).ravel()
+        cost = COST_FN * fn + COST_FP * fp
+        if cost < min_cost:
+            min_cost = float(cost)
+            best_t = np.round(float(t), 2)
+    return best_t, min_cost
+
+def evaluate_model(
+        model: tf.keras.Model, 
+        model_path: Path,
+        test_ds: tf.data.Dataset, 
+        val_ds: tf.data.Dataset,
+        )-> dict:
+    """Evaluate the model on the test dataset and compute performance metrics."""
+    # Lock optimal threshold based on validation set
+    y_val = np.concatenate([y.numpy().ravel() for _, y in val_ds])
+    val_prob = model.predict(val_ds, verbose=0).ravel()
+    best_t, min_val_cost = find_best_threshold(y_val, val_prob)
+
+
+    #Evaluate on test set with frozen threshold
+    y_test = np.concatenate([y.numpy().ravel() for _, y in test_ds])
+    test_prob = model.predict(test_ds, verbose=0).ravel()
+    test_preds = (test_prob >= best_t).astype(int)
+
+    tn, fp, fn, tp= confusion_matrix(y_test, test_preds, labels=[0, 1]).ravel()
+    test_cost = COST_FN * fn + COST_FP * fp
+
+    # Single image latency benchmark 1 warmup + 20 runs 
+    # sample = next(iter(test_ds.unbatch().batch(1)))
+    sample= next(iter(test_ds))[0][:1]
+    _= model.predict(sample, verbose=0)  # warmup
+    t0= time.perf_counter()
+    for _ in range(20):
+        _= model.predict(sample, verbose=0)
+    latency= (time.perf_counter() - t0) / 20 *1000  # ms
+
+    return {
+        "model_name": model_path.name,
+        "best_threshold": best_t,
+        "min_val_cost": min_val_cost,
+        "test_cost": test_cost,
+        "test_fn": int(fn),
+        "test_fp": int(fp),
+        "test_pr_auc": round(float(average_precision_score(y_test, test_prob)), 4),
+        "test_defect_recall": round(
+            float(recall_score(y_test, test_preds, zero_division=0)), 4
+        ),
+        "test_defect_precision": round(
+            float(precision_score(y_test, test_preds, zero_division=0)), 4
+        ),
+        "size_mb": round(model_path.stat().st_size / (1024 * 1024), 2),
+        "latency_ms": round(latency, 2),
+    }
+
+if __name__ == "__main__":
+    train_ds, val_ds, test_ds = load_splits()
+    results = []
+
+    # 1. Benchmark existing MobileNetV2 baseline
+    if MODEL_PATH.exists():
+        mobilenet = tf.keras.models.load_model(MODEL_PATH)
+        results.append(evaluate_model(mobilenet, MODEL_PATH, val_ds, test_ds))
+
+    # 2. Load or train EfficientNetB0, then benchmark
+    effnet_path = ARTIFACTS_DIR / "efficientnetb0_finetuned.keras"
+    if effnet_path.exists():
+        effnet = tf.keras.models.load_model(effnet_path)
+    else:
+        effnet, effnet_path = train_two_stages("efficientnetb0", train_ds, val_ds)
+    results.append(evaluate_model(effnet, effnet_path, val_ds, test_ds))
+
+    out_path = ARTIFACTS_DIR / "benchmark_results.json"
+    out_path.write_text(json.dumps(results, indent=2))
+    print(json.dumps(results, indent=2))
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+"""if __name__ == "__main__":
+    train_ds, val_ds, _ = load_splits()
+    save_path = ARTIFACTS_DIR / "efficientnetb0_finetuned.keras"
+
+    if save_path.exists():
+        model = tf.keras.models.load_model(save_path)
+    else:
+        model, save_path = train_two_stages("efficientnetb0", train_ds, val_ds)
+
+    y_val = np.concatenate([y.numpy().ravel() for _, y in val_ds])
+    val_prob = model.predict(val_ds, verbose=0).ravel()
+    best_t, min_val_cost = find_best_threshold(y_val, val_prob)
+
+    print(f"Best validation threshold: {best_t}")
+    print(f"Minimum validation cost: ${min_val_cost:.2f}")"""
+
+
+
+
+
+
+
+
+
+
+
 
 # if __name__ == "__main__":
 #     train_ds, val_ds, test_ds = load_splits()
@@ -131,19 +261,19 @@ def train_two_stages(
 #     print("Sample labels (0=ok, 1=def):", labels[:10].numpy().ravel())
 
 
-if __name__ == "__main__":
-    train_ds, val_ds, test_ds = load_splits()
-    # model, base = build_backbone_model("efficientnetb0")
-    model, save_path = train_two_stages("efficientnetb0", train_ds, val_ds)
+# if __name__ == "__main__":
+#     train_ds, val_ds, test_ds = load_splits()
+#     # model, base = build_backbone_model("efficientnetb0")
+#     model, save_path = train_two_stages("efficientnetb0", train_ds, val_ds)
 
-    images, _ = next(iter(train_ds))
-    preds = model(images, training=False)
+#     images, _ = next(iter(train_ds))
+#     preds = model(images, training=False)
 
-    trainable_params = sum(tf.keras.backend.count_params(w) for w in model.trainable_weights)
-    total_params = model.count_params()
+#     trainable_params = sum(tf.keras.backend.count_params(w) for w in model.trainable_weights)
+#     total_params = model.count_params()
 
-    print("Model name:", model.name)
-    print("Prediction batch shape:", preds.shape)
-    print("Sample raw probabilities:", preds[:5].numpy().ravel())
-    print(f"Trainable params: {trainable_params:,} / Total params: {total_params:,}")
-    print("Saved fine-tuned model to:", save_path)
+#     print("Model name:", model.name)
+#     print("Prediction batch shape:", preds.shape)
+#     print("Sample raw probabilities:", preds[:5].numpy().ravel())
+#     print(f"Trainable params: {trainable_params:,} / Total params: {total_params:,}")
+#     print("Saved fine-tuned model to:", save_path)

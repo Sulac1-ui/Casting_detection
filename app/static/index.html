@@ -3,118 +3,121 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Casting Defect Detection — Black-Box QA Portal</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <title>Casting Defect QA — Inspection Studio</title>
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
 </head>
 <body>
-  <div class="container">
-    <header>
+  <div class="page">
+    <header class="header">
       <div>
-        <h1>Casting Defect Detection — Black-Box QA Portal</h1>
-        <p>Test any input file, tune the decision threshold live, and inspect raw API responses. <a href="/docs" target="_blank">Swagger Docs</a></p>
+        <h1>Casting Defect Inspection</h1>
+        <p>MobileNetV2 • ONNX Runtime (3.8 ms) • Grad-CAM Explainability</p>
       </div>
-      <div class="badge" id="healthBadge">
-        <span class="dot" id="healthDot"></span>
-        <span id="healthText">Checking /health...</span>
+      <div class="header-right">
+        <a class="link-btn" href="/docs" target="_blank">API Docs ↗</a>
+        <div class="status-pill"><span class="dot" id="healthDot"></span><span id="healthText">Checking API...</span></div>
       </div>
     </header>
 
-    <div class="grid">
+    <main class="grid">
       <section class="card">
-        <h2>1. Test Input &amp; Parameters</h2>
+        <div class="card-title">1. Input &amp; Threshold</div>
+
         <div class="dropzone" id="dropzone">
           <input type="file" id="fileInput" accept="image/*" />
-          <div>Click or drag &amp; drop a file here</div>
-          <img id="preview" alt="Uploaded preview" />
-          <div class="meta" id="fileMeta">No file selected</div>
+          <div class="dz-icon">↑</div>
+          <div class="dz-main">Drop casting image or <span>browse</span></div>
+          <div class="dz-sub" id="fileMeta">PNG, JPG, or JPEG</div>
         </div>
 
-        <label class="checkbox-row">
+        <label class="check-row">
           <input type="checkbox" id="allowAnyFile" />
-          Allow non-image files (for black-box 415/400 error testing)
+          <span>Allow non-image files (400 error testing)</span>
         </label>
 
-        <div class="control">
-          <label for="threshold">
-            <span>Decision Threshold (Frontend Evaluation)</span>
-            <strong id="thresholdVal">0.16</strong>
-          </label>
-          <input type="range" id="threshold" min="0.01" max="0.99" step="0.01" value="0.16" />
-          <div class="presets">
-            <button type="button" data-t="0.16">0.16 (Model Default)</button>
-            <button type="button" data-t="0.50">0.50 (Balanced)</button>
-            <button type="button" data-t="0.80">0.80 (High Precision)</button>
+        <div class="control-group">
+          <div class="control-head">
+            <label for="threshold">Decision Threshold</label>
+            <span class="badge-mono" id="thresholdVal">0.13</span>
+          </div>
+          <input type="range" id="threshold" min="0.01" max="0.99" step="0.01" value="0.13" />
+          <div class="segmented">
+            <button type="button" data-t="0.13">0.13 Optimal</button>
+            <button type="button" data-t="0.50">0.50 Balanced</button>
+            <button type="button" data-t="0.80">0.80 Strict</button>
           </div>
         </div>
 
         <div class="actions">
-          <button class="btn-primary" id="predictBtn" disabled>Run Prediction</button>
-          <button class="btn-secondary" id="copyCurlBtn" type="button">Copy curl</button>
+          <button class="btn-primary" id="predictBtn" disabled>Run Inspection</button>
+          <button class="btn-secondary" id="copyCurlBtn" type="button">Copy cURL</button>
         </div>
       </section>
 
       <section class="card">
-        <h2>2. Live API Response</h2>
-        <div class="verdict" id="verdict">Waiting for test input...</div>
+        <div class="card-title">2. Inspection Result</div>
 
-        <div class="metrics">
-          <div class="metric">
-            <div class="k">HTTP Status</div>
-            <div class="v" id="mStatus">—</div>
+        <div class="verdict" id="verdict">Upload a casting image to begin inspection</div>
+
+        <div class="stats">
+          <div class="stat"><span>Defect Probability</span><strong id="mProb">—</strong></div>
+          <div class="stat"><span>Inference Latency</span><strong id="mLatency">—</strong></div>
+          <div class="stat"><span>HTTP Status</span><strong id="mStatus">—</strong></div>
+        </div>
+
+        <div class="meter">
+          <div class="meter-track">
+            <div class="meter-fill" id="barFill"></div>
+            <div class="meter-pin" id="barMarker"></div>
           </div>
-          <div class="metric">
-            <div class="k">Defect Prob.</div>
-            <div class="v" id="mProb">—</div>
-          </div>
-          <div class="metric">
-            <div class="k">Latency</div>
-            <div class="v" id="mLatency">—</div>
+          <div class="meter-labels">
+            <span>0.00 Clean</span>
+            <span id="markerLabel">Threshold: 0.13</span>
+            <span>1.00 Defect</span>
           </div>
         </div>
 
-        <div class="bar-wrap">
-          <div class="bar-track">
-            <div class="bar-fill" id="barFill"></div>
-            <div class="bar-marker" id="barMarker" title="Decision Threshold"></div>
+        <div class="compare">
+          <div class="img-box">
+            <div class="img-label">Original Input</div>
+            <div class="img-frame">
+              <img id="origImg" alt="Original casting" hidden />
+              <span class="empty-txt" id="origPlaceholder">No image selected</span>
+            </div>
           </div>
-          <div class="bar-labels">
-            <span>0.00 (Clean)</span>
-            <span id="markerLabel">Threshold: 0.16</span>
-            <span>1.00 (Defect)</span>
+          <div class="img-box">
+            <div class="img-label">Grad-CAM Defect Map</div>
+            <div class="img-frame">
+              <img id="gradcamImg" alt="Grad-CAM heatmap" hidden />
+              <span class="empty-txt" id="gradcamPlaceholder">Appears when prob ≥ threshold</span>
+            </div>
           </div>
         </div>
 
-        <div class="json-label">Raw API JSON Response</div>
-        <pre id="rawJson">{}</pre>
+        <details class="json-box">
+          <summary>View Raw JSON Response</summary>
+          <pre id="rawJson">{}</pre>
+        </details>
       </section>
-    </div>
+    </main>
 
-    <section class="card history-card">
-      <div class="history-head">
-        <h2>3. Session Test History</h2>
-        <button class="btn-secondary" id="clearHistoryBtn" type="button">Clear History</button>
+    <section class="card">
+      <div class="history-top">
+        <div class="card-title" style="margin:0">3. Session Log</div>
+        <button class="btn-secondary btn-xs" id="clearHistoryBtn" type="button">Clear</button>
       </div>
       <div class="table-wrap">
         <table>
           <thead>
-            <tr>
-              <th>#</th>
-              <th>Filename</th>
-              <th>Threshold</th>
-              <th>Probability</th>
-              <th>Verdict</th>
-              <th>HTTP</th>
-              <th>Latency</th>
-            </tr>
+            <tr><th>#</th><th>File</th><th>Threshold</th><th>Probability</th><th>Verdict</th><th>Status</th><th>Latency</th></tr>
           </thead>
           <tbody id="historyBody">
-            <tr><td colspan="7" class="empty-row">No tests run in this session yet.</td></tr>
+            <tr><td colspan="7" class="table-empty">No inspections run in this session yet.</td></tr>
           </tbody>
         </table>
       </div>
     </section>
   </div>
-
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=3"></script>
 </body>
 </html>

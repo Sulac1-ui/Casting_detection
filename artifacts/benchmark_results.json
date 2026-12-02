@@ -1,0 +1,28 @@
+[
+  {
+    "model_name": "mobilenet_finetuned.keras",
+    "best_threshold": 0.13,
+    "min_val_cost": 300.0,
+    "test_cost": 255.0,
+    "test_fn": 0,
+    "test_fp": 17,
+    "test_pr_auc": 1.0,
+    "test_defect_recall": 1.0,
+    "test_defect_precision": 0.8731,
+    "size_mb": 20.74,
+    "latency_ms": 65.52
+  },
+  {
+    "model_name": "efficientnetb0_finetuned.keras",
+    "best_threshold": 0.1,
+    "min_val_cost": 720.0,
+    "test_cost": 420.0,
+    "test_fn": 0,
+    "test_fp": 28,
+    "test_pr_auc": 0.9948,
+    "test_defect_recall": 1.0,
+    "test_defect_precision": 0.8069,
+    "size_mb": 27.61,
+    "latency_ms": 75.05
+  }
+]
